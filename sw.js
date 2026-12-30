@@ -2,7 +2,7 @@
 // Strategie für eigene Dateien: Netzwerk zuerst, Cache nur als Offline-Fallback.
 // So kommen Änderungen von GitHub Pages beim nächsten Öffnen sofort an.
 // CACHE_NAME nur hochzählen, wenn sich CORE_ASSETS oder diese Datei ändern.
-const CACHE_NAME = 'workspace-v3';
+const CACHE_NAME = 'workspace-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
