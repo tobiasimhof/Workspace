@@ -577,6 +577,8 @@ function currentApp() {
 }
 const progress = i => i.topics?.length ? Math.round(i.topics.filter(t => t.ok).length / i.topics.length * 100) : null;
 const subOf = i => (i.fields || []).find(f => /stelle|position|rolle|aufgabe/i.test(f.name || ''))?.value || '';
+// Kurzinfo wie „Klausur“ oder „Präsentation“: erstes eigenes Feld, sonst erste Zeile der Notiz.
+const previewOf = i => String((i.fields || []).find(f => String(f.value || '').trim())?.value || i.notes || '').trim().split('\n')[0];
 const colorOf = c => COLORS[c?.color] || COLORS[0];
 
 // ═══════════ NACHRICHTEN (tagesschau.de) ═══════════
@@ -698,7 +700,7 @@ const empty = (text, a, label) => `<div class="empty"><p class="big">${text}</p>
 const EXAM_WORDS = /klausur|prüfung|pruefung|examen|kolloquium|\btest\b|testat/i;
 const titleOf = e => (e.item.exam && !EXAM_WORDS.test(e.item.title) ? 'Prüfung: ' : '') + e.item.title;
 function dayRow(e, opt = {}) {
-  const meta = [opt.meta, e.item.location, isApp(e.item) ? subOf(e.item) : '', e.item.recurrence && opt.series ? recurrenceLabel(e.item) : ''].filter(Boolean).join(' · ');
+  const meta = [opt.meta, e.item.location, isApp(e.item) ? subOf(e.item) : e.item.recurrence ? '' : previewOf(e.item), e.item.recurrence && opt.series ? recurrenceLabel(e.item) : ''].filter(Boolean).join(' · ');
   return `<button class="e ${opt.past ? 'past' : ''} ${e.done ? 'fin' : ''}" style="--x:${colorOf(e.cat)}" data-a="open" data-p="${esc(e.item.id)}" data-q="${esc(e.date)}"><span class="tm">${esc(e.time)}</span><i></i><span><span class="b" style="display:block">${esc(titleOf(e))}</span>${meta ? `<span class="dim" style="display:block">${esc(meta)}</span>` : ''}</span>${opt.tag || '<span></span>'}</button>`;
 }
 function urgTag(e) {
@@ -734,7 +736,7 @@ const TILE = {
     const n = daysDiff(e.date), p = progress(e), i = (e.topics || []).findIndex(t => !t.ok);
     const num = n === 0 ? '<div class="n word">Heute</div>' : `<div class="n" data-n="${n}">${n}</div>`;
     const todo = p === null ? `<button class="next x" data-a="open" data-p="${esc(e.id)}">${svg(I.plus, 24)}Themen zum Lernen eintragen</button>` : i < 0 ? '<div class="next x">Alle Themen gelernt</div>' : check(false, 'Als Nächstes lernen: ' + e.topics[i].t, 'learn', e.id, i, 'x');
-    return `<h2>Nächste Prüfung<span class="dim">${fmtShort(e.date)}${e.time ? ', ' + esc(e.time) : ''}</span></h2><button class="ex" data-a="open" data-p="${esc(e.id)}">${num}<span class="tx"><span class="b">${n === 0 ? '' : n === 1 ? 'Tag bis ' : 'Tage bis '}${esc(e.title)}</span><span class="dim">${esc(e.location || '')}</span></span>${p === null ? '' : ring(p)}</button>${todo}`;
+    return `<h2>Nächste Prüfung<span class="dim">${fmtShort(e.date)}${e.time ? ', ' + esc(e.time) : ''}</span></h2><button class="ex" data-a="open" data-p="${esc(e.id)}">${num}<span class="tx"><span class="b">${n === 0 ? '' : n === 1 ? 'Tag bis ' : 'Tage bis '}${esc(e.title)}</span><span class="dim">${esc([previewOf(e), e.location].filter(Boolean).join(' · '))}</span></span>${p === null ? '' : ring(p)}</button>${todo}`;
   },
   app() {
     const a = currentApp();
@@ -793,7 +795,7 @@ const PAGE = {
     return `<div class="cards">${ahead.map((e, i) => {
       const n = e.date ? daysDiff(e.date) : null, p = progress(e);
       return `<section class="card ${e === cur ? 'top' : ''}" style="--i:${i}"><div class="row sp"><div class="days">${n === null ? '–' : n === 0 ? 'Heute' : n}${n ? `<small>${n === 1 ? 'Tag' : 'Tage'}</small>` : ''}</div>${btnIcon('pinE', 'pin', same(dash.pinE, e.id) ? 'Von der Startseite lösen' : 'Auf die Startseite', e.id, same(dash.pinE, e.id) ? 'on' : '')}</div>
-      <button data-a="open" data-p="${esc(e.id)}" style="width:100%;margin-top:10px"><span class="big" style="display:block">${esc(e.title)}</span><span class="dim">${esc([e.date ? fmtShort(e.date) : 'Kein Datum', e.time, e.location].filter(Boolean).join(', '))}</span></button>
+      <button data-a="open" data-p="${esc(e.id)}" style="width:100%;margin-top:10px"><span class="big" style="display:block">${esc(e.title)}</span><span class="dim">${esc([e.date ? fmtShort(e.date) : 'Kein Datum', e.time, e.location].filter(Boolean).join(', '))}</span>${previewOf(e) ? `<span class="dim cut" style="display:block">${esc(previewOf(e))}</span>` : ''}</button>
       ${p === null ? '' : `<div class="barr"><i style="width:${p}%"></i></div><div class="dim">${p} % gelernt</div>`}<div style="margin-top:6px">${(e.topics || []).map((t, j) => check(t.ok, t.t, 'learn', e.id, j)).join('')}</div>
       <button class="add" data-a="addTopic" data-p="${esc(e.id)}">${svg(I.plus, 24)}Thema hinzufügen</button></section>`;
     }).join('')}</div>${ahead.length ? '' : `<div class="card">${empty('Keine Prüfung geplant', ['new', 'exam'], 'Prüfung eintragen')}</div>`}${past.length ? `<section class="card" style="margin-top:14px"><h2>Vorbei</h2>${past.map(e => dayRow(entry(e, e.date || ''), { meta:e.date ? fmtShort(e.date) : '' })).join('')}</section>` : ''}`;
@@ -838,7 +840,7 @@ function listRows() {
   const html = groups.map(([n, us]) => {
     const g = list.filter(e => us.includes(e.u));
     if (us.includes('past')) g.reverse();
-    return g.length ? `<div class="grp">${n} <span class="dim">${g.length}</span></div>${g.map(e => `<div class="li ${e.done ? 'done' : ''}">${isTask(e.item) ? `<button class="ckb" data-a="done" data-p="${esc(e.item.id)}" data-q="${esc(e.date)}" aria-label="${e.done ? 'Wieder öffnen' : 'Erledigt'}: ${esc(e.item.title)}"><span class="ck">${svg(I.ok, 16)}</span></button>` : '<span style="width:44px;flex:none"></span>'}${dayRow(e, { meta:e.date ? fmtShort(e.date) : '', series:true, tag:urgTag(e) })}</div>`).join('')}` : '';
+    return g.length ? `<div class="grp">${n} <span class="dim">${g.length}</span></div>${g.map(e => `<div class="li ${e.done ? 'done' : ''}">${isTask(e.item) || e.item.exam ? `<button class="ckb" data-a="done" data-p="${esc(e.item.id)}" data-q="${esc(e.date)}" aria-label="${e.done ? 'Wieder öffnen' : 'Erledigt'}: ${esc(e.item.title)}"><span class="ck">${svg(I.ok, 16)}</span></button>` : '<span style="width:44px;flex:none"></span>'}${dayRow(e, { meta:e.date ? fmtShort(e.date) : '', series:true, tag:urgTag(e) })}</div>`).join('')}` : '';
   }).join('');
   return html || `<p class="big" style="padding:10px 0">${query ? `Keine Treffer für „${esc(query)}“` : 'Keine Einträge in dieser Ansicht'}</p>`;
 }
@@ -872,8 +874,8 @@ function detailPage() {
     ${row('Uhrzeit', `<input type="time" id="f-time" data-f="time" value="${esc(item.time || '')}" aria-label="Uhrzeit">`)}
     ${row('Ort', `<input type="text" id="f-loc" data-f="location" value="${esc(item.location || '')}" placeholder="z. B. Raum H2" aria-label="Ort">`)}
     ${item.exam ? '' : row('Wiederh.', `<button data-a="recur">${item.recurrence ? esc(recurrenceLabel(item)) : 'Einmalig'}</button>`)}
-    ${cat.layout === 'task' && !item.recurrence ? `<label class="chk"><span>Das ist eine Prüfung</span><input type="checkbox" id="f-exam" data-f="exam" ${item.exam ? 'checked' : ''}></label>` : ''}
-    ${cat.layout === 'task' ? check(e.done, e.done ? 'Erledigt' : 'Als erledigt markieren', 'done', item.id, date || '') : ''}
+    ${!app && !item.recurrence ? `<label class="chk"><span>Das ist eine Prüfung</span><input type="checkbox" id="f-exam" data-f="exam" ${item.exam ? 'checked' : ''}></label>` : ''}
+    ${cat.layout === 'task' || item.exam ? check(e.done, e.done ? 'Erledigt' : 'Als erledigt markieren', 'done', item.id, date || '') : ''}
     ${pin ? `<button class="add" style="opacity:1" data-a="${pin[0]}" data-p="${esc(item.id)}">${svg(I.pin, 24)}${same(pin[1], item.id) ? 'Von der Startseite lösen' : 'Auf der Startseite zeigen'}</button>` : ''}
     ${count ? `<div class="cd ${u === 'urgent' || u === 'over' ? 'hot' : ''}"><b>${count[0]}</b>${count[1]}</div>` : ''}</section>
     <section class="card"><h2>Eigene Felder</h2>${(s.fields || []).map((f, i) => `<div class="cf"><div class="row"><input data-field="${i}" data-w="name" id="cfn-${i}" value="${esc(f.name)}" placeholder="Feldname" aria-label="Feldname">${btnIcon('dropField', 'x', 'Feld löschen', i)}</div><textarea rows="1" data-field="${i}" data-w="value" id="cfv-${i}" placeholder="Wert eintragen" aria-label="${esc(f.name || 'Wert')}">${esc(f.value)}</textarea></div>`).join('')}<button class="add" data-a="addField">${svg(I.plus, 24)}Feld hinzufügen</button></section></div>
@@ -1009,7 +1011,7 @@ function saveNew() {
   if (!d.title) return;
   if (weekly && !d.r.days.length) return toast('Bitte mindestens einen Wochentag auswählen');
   const lastExam = exams().at(-1);
-  const cat = d.kind === 'app' ? ensureCat('status', 'Bewerbungen', 'briefcase', 1) : d.kind === 'exam' ? (lastExam && catOf(lastExam)?.layout === 'task' ? catOf(lastExam) : ensureCat('task', 'Uni & Abgaben', 'cap', 0)) : categories.find(c => c.id === d.cat) || ensureCat('neutral', 'Privat', 'heart', 3);
+  const cat = d.kind === 'app' ? ensureCat('status', 'Bewerbungen', 'briefcase', 1) : d.kind === 'exam' ? (lastExam ? catOf(lastExam) : ensureCat('task', 'Uni & Abgaben', 'cap', 0)) : categories.find(c => c.id === d.cat) || ensureCat('neutral', 'Privat', 'heart', 3);
   const item = { id:Date.now(), categoryId:cat.id, title:d.title, date:d.date || (weekly ? isoDate(today) : ''), notes:d.note, drawing:'', fields:[] };
   if (d.time) item.time = d.time;
   if (d.loc) item.location = d.loc;
@@ -1070,10 +1072,12 @@ async function findPlace() {
   if (!list.length) note = !navigator.onLine ? 'Du bist offline. Die Ortssuche braucht Internet.' : failed ? 'Die Ortssuche ist gerade nicht erreichbar.' : code ? 'Keinen Ort gefunden. Versuch es mit dem Namen der Stadt.' : 'Keinen Ort gefunden. Versuch es mit der nächsten größeren Stadt.';
   if ($('#pf') && $('#dlg').open) { placeForm(note); $('#p-n').value = q; }
 }
-const examCandidates = () => items.filter(i => isTask(i) && !i.recurrence && (i.exam || !i.done) && (!i.date || daysDiff(i.date) >= 0)).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+// Prüfungen dürfen in jeder Kategorie liegen, auch in einer ohne Haken. Nur Bewerbungen nicht.
+const EXAM_KINDS = /klausur|prüfung|pruefung|examen|kolloquium|testat|präsentation|hausarbeit|referat/i;
+const examCandidates = () => items.filter(i => catOf(i) && !isApp(i) && !i.recurrence && (i.exam || !i.done) && (!i.date || daysDiff(i.date) >= 0)).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
 function setupForm(first) {
   const list = examCandidates();
-  show(`<form id="sf"><h2>Welche Einträge sind Prüfungen?</h2><p style="margin-bottom:12px">${first ? 'Deine Einträge sind alle da. ' : ''}${list.length ? 'Ausgewählte Einträge bekommen eine eigene Seite mit Themen zum Abhaken. Alles andere bleibt, wie es ist.' : 'Es gibt keine anstehenden Einträge zum Zuordnen.'}</p>${list.map((i, n) => `<label class="chk"><input type="checkbox" id="s-${n}" value="${esc(i.id)}" ${i.exam || !dash.setup && EXAM_WORDS.test(i.title) ? 'checked' : ''}><span><span class="b">${esc(i.title)}</span><br><span class="dim">${esc([i.date ? fmtShort(i.date) : 'Kein Datum', catOf(i).name].join(', '))}</span></span></label>`).join('')}<div class="acts"><button type="button" class="btn" data-a="close">Später</button>${list.length ? '<button class="btn on">Übernehmen</button>' : ''}</div></form>`);
+  show(`<form id="sf"><h2>Welche Einträge sind Prüfungen?</h2><p style="margin-bottom:12px">${first ? 'Deine Einträge sind alle da. ' : ''}${list.length ? 'Ausgewählte Einträge bekommen eine eigene Seite mit Themen zum Abhaken. Alles andere bleibt, wie es ist.' : 'Es gibt keine anstehenden Einträge zum Zuordnen.'}</p>${list.length > 1 ? '<button type="button" class="btn" style="margin-bottom:10px" data-a="allExams">Alle auswählen</button>' : ''}${list.map((i, n) => `<label class="chk"><input type="checkbox" id="s-${n}" value="${esc(i.id)}" ${i.exam || !dash.setup && EXAM_KINDS.test(`${i.title} ${previewOf(i)}`) ? 'checked' : ''}><span><span class="b">${esc(i.title)}</span><br><span class="dim">${esc([i.date ? fmtShort(i.date) : 'Kein Datum', previewOf(i) || catOf(i).name].join(', '))}</span></span></label>`).join('')}<div class="acts"><button type="button" class="btn" data-a="close">Später</button>${list.length ? '<button class="btn on">Übernehmen</button>' : ''}</div></form>`);
 }
 function saveSetup() {
   const on = new Set($$('#sf input').filter(x => x.checked).map(x => x.value));
@@ -1102,7 +1106,7 @@ function fitLayout(item) {
   const l = catOf(item)?.layout;
   if (l === 'task' && typeof item.done !== 'boolean') item.done = false;
   if (l === 'status' && !item.status) item.status = 'open';
-  if (l !== 'task') delete item.exam;
+  if (l === 'status') delete item.exam;
 }
 
 // ═══════════ BACKUP ═══════════
@@ -1237,6 +1241,7 @@ const ACT = {
   dropTopic(i) { undoable('Thema gelöscht', () => detail.topics.splice(i, 1)); draw(); },
   pinE(id) { const on = same(dash.pinE, id); dash.pinE = on ? null : byId(id).id; save(); draw(); toast(on ? 'Die Startseite zeigt wieder die nächste Prüfung' : 'Steht jetzt auf der Startseite'); },
   setup() { setupForm(false); },
+  allExams() { const l = $$('#sf input'), all = l.every(x => x.checked); l.forEach(x => { x.checked = !all; }); },
   // Bewerbungen
   pinA(id) { const on = same(dash.pinA, id); dash.pinA = on ? null : byId(id).id; save(); draw(); toast(on ? 'Die Startseite wählt wieder automatisch' : 'Steht jetzt auf der Startseite'); },
   pipe() { pipe = !pipe; draw(); sync(); },
