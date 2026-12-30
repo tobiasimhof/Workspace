@@ -584,7 +584,7 @@ const colorOf = c => COLORS[c?.color] || COLORS[0];
 const NEWS_URL = 'https://www.tagesschau.de/api2u/';
 const NEWS_MAX_AGE = 30 * 60000, NEWS_FORCE_AGE = 3 * 60000, NEWS_CALLS_PER_HOUR = 50, NEWS_PER_WORD = 15;
 const LANDS = ['baden-württemberg', 'bayern', 'berlin', 'brandenburg', 'bremen', 'hamburg', 'hessen', 'mecklenburg-vorpommern', 'niedersachsen', 'nordrhein-westfalen', 'rheinland-pfalz', 'saarland', 'sachsen', 'sachsen-anhalt', 'schleswig-holstein', 'thüringen'];
-let newsBusy = false, newsError = false, topic = -1;
+let newsBusy = false, newsAgain = false, newsError = false, topic = -1;
 if (!news.by || !Array.isArray(news.calls)) news = { by:{}, calls:[] };
 
 function newsUrl(word) {
@@ -602,12 +602,14 @@ function readNews(json) {
     .sort((a, b) => b.d - a.d).slice(0, NEWS_PER_WORD);
 }
 const getJSON = url => fetch(url, { signal:AbortSignal.timeout?.(12000) }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+// Gibt zurück, ob überhaupt etwas abzurufen war.
 async function loadNews(force) {
-  if (newsBusy || !navigator.onLine) return;
+  if (!navigator.onLine) return false;
+  if (newsBusy) { newsAgain = true; return true; } // z.B. neues Schlagwort, während noch geladen wird
   const due = dash.kw.filter(k => Date.now() - (news.by[k.toLowerCase()]?.at || 0) > (force ? NEWS_FORCE_AGE : NEWS_MAX_AGE));
-  if (!due.length) return;
+  if (!due.length) return false;
   newsBusy = true; newsError = false;
-  if (force) redrawSoon();
+  redrawSoon();
   for (const word of due) {
     news.calls = news.calls.filter(t => Date.now() - t < 3600000);
     if (news.calls.length >= NEWS_CALLS_PER_HOUR) break;
@@ -620,6 +622,8 @@ async function loadNews(force) {
   newsBusy = false;
   saveCache('ws_news', news);
   redrawSoon();
+  if (newsAgain) { newsAgain = false; if (!newsError) loadNews(); }
+  return true;
 }
 function newsList(mixed) {
   const lists = (topic < 0 ? dash.kw : [dash.kw[topic]]).map(k => (news.by[k?.toLowerCase()]?.list || []).map(n => ({ ...n, k })));
@@ -709,7 +713,7 @@ const chips = () => `<div class="chips" data-sc="chips">${['Alle', ...dash.kw].m
 function newsBody(limit) {
   const list = newsList(!!limit).slice(0, limit || 60);
   if (list.length) return list.map(newsRow).join('');
-  const text = !dash.kw.length ? 'Füge ein Schlagwort hinzu, um Nachrichten zu sehen.' : newsBusy ? 'Nachrichten werden geladen …' : !navigator.onLine ? 'Offline. Nachrichten brauchen Internet.' : newsError ? 'Die Nachrichtenquelle ist gerade nicht erreichbar.' : 'Keine Meldungen gefunden.';
+  const text = !dash.kw.length ? 'Füge ein Schlagwort hinzu, um Nachrichten zu sehen.' : newsBusy ? 'Nachrichten werden geladen …' : navigator.onLine && !newsError && dash.kw.some((k, i) => (topic < 0 || topic === i) && !news.by[k.toLowerCase()]) ? 'Nachrichten werden geladen …' : !navigator.onLine ? 'Offline. Nachrichten brauchen Internet.' : newsError ? 'Die Nachrichtenquelle ist gerade nicht erreichbar.' : 'Keine Meldungen gefunden.';
   return `<p class="dim" style="padding:14px 0">${text}</p>`;
 }
 const ring = p => `<div class="ring"><svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="43"/>${p ? `<circle class="v" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="${100 - p}"/>` : ''}</svg>${p} %</div>`;
@@ -726,7 +730,7 @@ const TILE = {
   },
   exam() {
     const e = currentExam();
-    if (!e) return `<h2>Nächste Prüfung</h2>${empty('Keine Prüfung geplant', ['new', 'exam'], 'Prüfung eintragen')}`;
+    if (!e) return `<h2>Nächste Prüfung</h2>${empty('Keine Prüfung geplant', ['new', 'exam'], 'Prüfung eintragen')}${examCandidates().length ? '<button class="next x" data-a="setup">Schon eingetragen? Hier zuordnen</button>' : ''}`;
     const n = daysDiff(e.date), p = progress(e), i = (e.topics || []).findIndex(t => !t.ok);
     const num = n === 0 ? '<div class="n word">Heute</div>' : `<div class="n" data-n="${n}">${n}</div>`;
     const todo = p === null ? `<button class="next x" data-a="open" data-p="${esc(e.id)}">${svg(I.plus, 24)}Themen zum Lernen eintragen</button>` : i < 0 ? '<div class="next x">Alle Themen gelernt</div>' : check(false, 'Als Nächstes lernen: ' + e.topics[i].t, 'learn', e.id, i, 'x');
@@ -851,7 +855,7 @@ function settingsPage() {
   <section class="card set" style="--i:1"><h2>Datensicherung</h2><p class="dim">Deine Einträge sind nur auf diesem Gerät gespeichert. ${backupMeta.lastExportAt ? `Letztes Backup: ${new Date(backupMeta.lastExportAt).toLocaleDateString('de-DE')}.` : ''}</p><div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn on" data-a="export">Backup speichern</button><button class="btn" data-a="import">Backup einspielen</button></div>${oldCopy ? `<div class="line" style="margin-top:14px;border-top:1px solid var(--line)"><span>Stand vor dem Umbau</span><button class="btn" data-a="exportOld">Speichern</button></div>` : ''}</section>
   <section class="card set" style="--i:2"><h2>Kategorien</h2>${categories.map(c => `<button class="line" style="width:100%" data-a="editCat" data-p="${esc(c.id)}"><span class="row"><span class="cic" style="--x:${colorOf(c)}">${svg(ICONS[c.icon] || ICONS.cap, 20)}</span><span><span class="b" style="display:block">${esc(c.name)}</span><span class="dim">${kinds[c.layout] || 'Termine'}, ${items.filter(i => i.categoryId === c.id).length} Einträge</span></span></span>${svg(I.right, 18)}</button>`).join('')}<button class="add" data-a="newCat">${svg(I.plus, 24)}Neue Kategorie</button></section>
   <section class="card set" style="--i:3"><h2>Fristen und Prüfungen</h2><div class="line"><span>Dringend bis</span><input type="number" id="orangeDays" data-set="orangeDays" min="1" max="60" value="${settings.orangeDays}" aria-label="Dringend bis, Tage"><span>Tage</span></div><div class="line"><span>Bald bis</span><input type="number" id="greenDays" data-set="greenDays" min="2" max="120" value="${settings.greenDays}" aria-label="Bald bis, Tage"><span>Tage</span></div><div class="line"><span>Einträge als Prüfung zuordnen</span><button class="btn" data-a="setup">Öffnen</button></div></section>
-  <section class="card set" style="--i:4"><h2>Nachrichten</h2><div class="line"><span>${dash.kw.length} Schlagworte</span><button class="btn" data-a="words">Ändern</button></div><p class="dim" style="margin-top:10px">Meldungen von tagesschau.de, nur für private Nutzung. Wetterdaten von Open-Meteo.com (CC BY 4.0), Ortssuche mit Daten von GeoNames.</p></section></div>`;
+  <section class="card set" style="--i:4"><h2>Nachrichten</h2><div class="line"><span>${dash.kw.length} Schlagworte</span><button class="btn" data-a="words">Ändern</button></div><p class="dim" style="margin-top:10px">Meldungen von tagesschau.de, nur für private Nutzung. Wetterdaten von Open-Meteo.com (CC BY 4.0), Ortssuche mit Daten von GeoNames über Open-Meteo und Zippopotam.us.</p></section></div>`;
 }
 
 // ═══════════ EINTRAG ═══════════
@@ -1044,11 +1048,26 @@ let places = [];
 function placeForm(note = '') {
   show(`<form id="pf"><h2>Ort für das Wetter</h2>${field('p-n', 'Stadt oder Postleitzahl', 'required maxlength="60" autocomplete="off"')}${note ? `<p class="dim">${esc(note)}</p>` : ''}${places.map((p, i) => `<button type="button" class="chk" style="width:100%" data-a="pickPlace" data-p="${i}"><span><span class="b">${esc(p.name)}</span> <span class="dim">${esc([p.admin1, p.country].filter(Boolean).join(', '))}</span></span></button>`).join('')}<div class="acts"><button type="button" class="btn" data-a="close">Abbrechen</button><button class="btn on">Suchen</button></div></form>`);
 }
+// Open-Meteo findet Ortsnamen, aber kaum deutsche Postleitzahlen. Dafür gibt es Zippopotam.
+async function placesByCode(code) {
+  const r = await fetch(`https://api.zippopotam.us/de/${code}`, { signal:AbortSignal.timeout?.(12000) });
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(r.status);
+  return ((await r.json()).places || []).map(p => ({ name:p['place name'], latitude:parseFloat(p.latitude), longitude:parseFloat(p.longitude), admin1:p.state, country:'Deutschland' }));
+}
+async function placesByName(name) {
+  const l = (await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=10&language=de&format=json`)).results || [];
+  return [...l.filter(p => p.country_code === 'DE'), ...l.filter(p => p.country_code !== 'DE')];
+}
 async function findPlace() {
-  const q = val('p-n'); if (!q) return;
-  let note = '';
-  try { places = ((await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=de&format=json`)).results || []).filter(p => isFinite(p.latitude) && isFinite(p.longitude)); if (!places.length) note = 'Kein Ort gefunden.'; }
-  catch { places = []; note = navigator.onLine ? 'Die Ortssuche ist gerade nicht erreichbar.' : 'Du bist offline. Die Ortssuche braucht Internet.'; }
+  const q = val('p-n'), code = q.match(/\b\d{5}\b/)?.[0], name = q.replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!q) return;
+  let note = '', failed = false, list = [];
+  const attempt = async f => { if (!list.length) try { list = (await f()).filter(p => p.name && isFinite(p.latitude) && isFinite(p.longitude)); } catch { failed = true; } };
+  if (code) await attempt(() => placesByCode(code));
+  if (name.length > 1) await attempt(() => placesByName(name));
+  places = list.slice(0, 6);
+  if (!list.length) note = !navigator.onLine ? 'Du bist offline. Die Ortssuche braucht Internet.' : failed ? 'Die Ortssuche ist gerade nicht erreichbar.' : code ? 'Keinen Ort gefunden. Versuch es mit dem Namen der Stadt.' : 'Keinen Ort gefunden. Versuch es mit der nächsten größeren Stadt.';
   if ($('#pf') && $('#dlg').open) { placeForm(note); $('#p-n').value = q; }
 }
 const examCandidates = () => items.filter(i => isTask(i) && !i.recurrence && (i.exam || !i.done) && (!i.date || daysDiff(i.date) >= 0)).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
@@ -1229,7 +1248,7 @@ const ACT = {
     undoable(n ? `Spalte gelöscht, ${n} ${n === 1 ? 'Karte' : 'Karten'} in „${to.n}“` : `Spalte „${s.n}“ gelöscht`, () => { items.forEach(a => { if (isApp(a) && a.stage === s.id) setStage(a, to.id); }); dash.stages.splice(i, 1); }); draw();
   },
   // Nachrichten und Ideen
-  topic(i) { topic = +i; draw(); }, words() { wordsForm(); $('#k-n').focus(); }, reloadNews() { if (!navigator.onLine) return toast('Du bist offline'); loadNews(true); toast('Nachrichten werden aktualisiert'); },
+  topic(i) { topic = +i; draw(); }, words() { wordsForm(); $('#k-n').focus(); }, reloadNews() { if (!navigator.onLine) return toast('Du bist offline'); loadNews(true).then(was => { if (!was) { draw(); toast('Die Nachrichten sind schon aktuell'); } else toast(newsError ? 'Die Nachrichtenquelle ist gerade nicht erreichbar' : 'Nachrichten aktualisiert'); }); },
   dropWord(i) { undoable(`„${dash.kw[i]}“ entfernt`, () => { dash.kw.splice(i, 1); topic = -1; }); draw(); wordsForm(); },
   idea(url) { const i = dash.ideas.findIndex(x => x.u === url); if (i >= 0) { dash.ideas.splice(i, 1); toast('Videoidee entfernt'); } else { const n = Object.values(news.by).flatMap(b => b.list).find(n => n.u === url); if (!n) return; dash.ideas.push({ t:n.t, u:n.u, at:Date.now() }); toast('Als Videoidee gemerkt'); } save(); draw(); },
   ideas() { ideasForm(); }, dropIdea(i) { undoable('Videoidee gelöscht', () => dash.ideas.splice(i, 1)); draw(); ideasForm(); },
@@ -1398,7 +1417,8 @@ $('#dlg').addEventListener('close', () => { homeToast(); dialogRedraw = null; pe
 
 // ═══════════ LAUFENDER BETRIEB ═══════════
 let touched = 0, redrawTimer = null;
-const idle = () => !detail && !edit && !pipe && !drag && !$('#dlg').open && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+// Neu zeichnen stört nicht, solange nichts bearbeitet wird. Ein offener Dialog liegt außerhalb der Seite.
+const idle = () => !detail && !edit && !pipe && !drag && !(document.activeElement?.closest('#app') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName));
 function redrawSoon() { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { if (idle() && ['home', 'news'].includes(view)) draw(); }, 50); }
 function tick() {
   applySky();
